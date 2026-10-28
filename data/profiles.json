@@ -1,0 +1,270 @@
+{
+ "train": [
+  {
+   "id": "train_00",
+   "k_call": 0.685,
+   "fold_2bb": 0.275,
+   "jam_2bb": 0.2
+  },
+  {
+   "id": "train_01",
+   "k_call": 0.58,
+   "fold_2bb": 0.117,
+   "jam_2bb": 0.282
+  },
+  {
+   "id": "train_02",
+   "k_call": 0.624,
+   "fold_2bb": 0.108,
+   "jam_2bb": 0.287
+  },
+  {
+   "id": "train_03",
+   "k_call": 1.203,
+   "fold_2bb": 0.216,
+   "jam_2bb": 0.178
+  },
+  {
+   "id": "train_04",
+   "k_call": 1.246,
+   "fold_2bb": 0.174,
+   "jam_2bb": 0.084
+  },
+  {
+   "id": "train_05",
+   "k_call": 1.377,
+   "fold_2bb": 0.352,
+   "jam_2bb": 0.178
+  },
+  {
+   "id": "train_06",
+   "k_call": 1.408,
+   "fold_2bb": 0.297,
+   "jam_2bb": 0.295
+  },
+  {
+   "id": "train_07",
+   "k_call": 0.765,
+   "fold_2bb": 0.299,
+   "jam_2bb": 0.171
+  },
+  {
+   "id": "train_08",
+   "k_call": 0.921,
+   "fold_2bb": 0.316,
+   "jam_2bb": 0.109
+  },
+  {
+   "id": "train_09",
+   "k_call": 1.392,
+   "fold_2bb": 0.44,
+   "jam_2bb": 0.082
+  },
+  {
+   "id": "train_10",
+   "k_call": 1.04,
+   "fold_2bb": 0.175,
+   "jam_2bb": 0.071
+  },
+  {
+   "id": "train_11",
+   "k_call": 1.491,
+   "fold_2bb": 0.243,
+   "jam_2bb": 0.087
+  },
+  {
+   "id": "train_12",
+   "k_call": 1.257,
+   "fold_2bb": 0.141,
+   "jam_2bb": 0.275
+  },
+  {
+   "id": "train_13",
+   "k_call": 0.778,
+   "fold_2bb": 0.065,
+   "jam_2bb": 0.1
+  },
+  {
+   "id": "train_14",
+   "k_call": 0.913,
+   "fold_2bb": 0.261,
+   "jam_2bb": 0.277
+  },
+  {
+   "id": "train_15",
+   "k_call": 1.282,
+   "fold_2bb": 0.203,
+   "jam_2bb": 0.054
+  },
+  {
+   "id": "train_16",
+   "k_call": 0.718,
+   "fold_2bb": 0.498,
+   "jam_2bb": 0.165
+  },
+  {
+   "id": "train_17",
+   "k_call": 1.276,
+   "fold_2bb": 0.075,
+   "jam_2bb": 0.059
+  },
+  {
+   "id": "train_18",
+   "k_call": 1.438,
+   "fold_2bb": 0.315,
+   "jam_2bb": 0.127
+  },
+  {
+   "id": "train_19",
+   "k_call": 0.883,
+   "fold_2bb": 0.09,
+   "jam_2bb": 0.093
+  },
+  {
+   "id": "train_20",
+   "k_call": 0.576,
+   "fold_2bb": 0.428,
+   "jam_2bb": 0.167
+  },
+  {
+   "id": "train_21",
+   "k_call": 0.684,
+   "fold_2bb": 0.383,
+   "jam_2bb": 0.099
+  },
+  {
+   "id": "train_22",
+   "k_call": 0.615,
+   "fold_2bb": 0.319,
+   "jam_2bb": 0.274
+  },
+  {
+   "id": "train_23",
+   "k_call": 0.578,
+   "fold_2bb": 0.412,
+   "jam_2bb": 0.098
+  },
+  {
+   "id": "train_24",
+   "k_call": 0.648,
+   "fold_2bb": 0.058,
+   "jam_2bb": 0.123
+  },
+  {
+   "id": "train_25",
+   "k_call": 1.313,
+   "fold_2bb": 0.272,
+   "jam_2bb": 0.263
+  },
+  {
+   "id": "train_26",
+   "k_call": 0.778,
+   "fold_2bb": 0.192,
+   "jam_2bb": 0.115
+  },
+  {
+   "id": "train_27",
+   "k_call": 1.577,
+   "fold_2bb": 0.473,
+   "jam_2bb": 0.135
+  },
+  {
+   "id": "train_28",
+   "k_call": 1.008,
+   "fold_2bb": 0.191,
+   "jam_2bb": 0.237
+  },
+  {
+   "id": "train_29",
+   "k_call": 0.592,
+   "fold_2bb": 0.08,
+   "jam_2bb": 0.151
+  },
+  {
+   "id": "train_30",
+   "k_call": 0.807,
+   "fold_2bb": 0.43,
+   "jam_2bb": 0.235
+  },
+  {
+   "id": "train_31",
+   "k_call": 1.123,
+   "fold_2bb": 0.348,
+   "jam_2bb": 0.223
+  },
+  {
+   "id": "train_32",
+   "k_call": 1.37,
+   "fold_2bb": 0.467,
+   "jam_2bb": 0.087
+  },
+  {
+   "id": "train_33",
+   "k_call": 1.207,
+   "fold_2bb": 0.115,
+   "jam_2bb": 0.161
+  },
+  {
+   "id": "train_34",
+   "k_call": 1.376,
+   "fold_2bb": 0.453,
+   "jam_2bb": 0.24
+  },
+  {
+   "id": "train_35",
+   "k_call": 0.587,
+   "fold_2bb": 0.212,
+   "jam_2bb": 0.091
+  }
+ ],
+ "test": [
+  {
+   "id": "calling_station",
+   "k_call": 1.6,
+   "fold_2bb": 0.05,
+   "jam_2bb": 0.08
+  },
+  {
+   "id": "nit",
+   "k_call": 0.55,
+   "fold_2bb": 0.5,
+   "jam_2bb": 0.06
+  },
+  {
+   "id": "jam_happy",
+   "k_call": 1.2,
+   "fold_2bb": 0.1,
+   "jam_2bb": 0.3
+  },
+  {
+   "id": "near_gto",
+   "k_call": 1.0,
+   "fold_2bb": 0.15,
+   "jam_2bb": 0.25
+  },
+  {
+   "id": "test_0",
+   "k_call": 0.603,
+   "fold_2bb": 0.278,
+   "jam_2bb": 0.18
+  },
+  {
+   "id": "test_1",
+   "k_call": 0.828,
+   "fold_2bb": 0.108,
+   "jam_2bb": 0.055
+  },
+  {
+   "id": "test_2",
+   "k_call": 0.964,
+   "fold_2bb": 0.221,
+   "jam_2bb": 0.056
+  },
+  {
+   "id": "test_3",
+   "k_call": 0.8,
+   "fold_2bb": 0.405,
+   "jam_2bb": 0.204
+  }
+ ]
+}

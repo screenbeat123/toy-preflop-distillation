@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+data/libequity.so
+data/solves.pkl
+out/pipeline*.log
+.vscode/
+Thumbs.db
+desktop.ini
