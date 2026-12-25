@@ -1,6 +1,6 @@
 __pycache__/
 *.py[cod]
-data/libequity.so
+data/libequity.*
 data/solves.pkl
 out/pipeline*.log
 .vscode/

@@ -10,6 +10,8 @@ vs exact enumeration of every board.
 """
 import ctypes
 import json
+import os
+import shutil
 import subprocess
 import sys
 import time
@@ -37,10 +39,44 @@ def class_names():
     return names
 
 
+def find_compiler():
+    candidates = [os.environ.get("CC")] + (["gcc", "clang", "cl"] if os.name == "nt" else ["gcc", "clang", "cc"])
+    for name in candidates:
+        if name:
+            path = shutil.which(name)
+            if path:
+                return path
+    raise RuntimeError("No C compiler found (tried CC, gcc, clang, cc/cl)")
+
+
+def compile_commands(compiler, src, lib):
+    base = Path(compiler).stem.lower()
+    if base == "cl":
+        return [
+            [compiler, "/nologo", "/O2", "/LD", "/openmp", str(src), f"/Fe:{lib}"],
+            [compiler, "/nologo", "/O2", "/LD", str(src), f"/Fe:{lib}"],
+        ]
+    shared = ["-shared"] if os.name == "nt" else ["-shared", "-fPIC"]
+    return [
+        [compiler, "-O3", "-march=native", "-fopenmp", *shared, "-o", str(lib), str(src)],
+        [compiler, "-O3", "-march=native", *shared, "-o", str(lib), str(src)],
+    ]
+
+
 def build_library():
-    lib = DATA / "libequity.so"
-    subprocess.run(["gcc", "-O3", "-march=native", "-fopenmp", "-shared", "-fPIC",
-                    "-o", str(lib), str(SRC / "equity.c")], check=True)
+    ext = ".dll" if os.name == "nt" else (".dylib" if sys.platform == "darwin" else ".so")
+    lib = DATA / f"libequity{ext}"
+    compiler = find_compiler()
+    last_err = None
+    for cmd in compile_commands(compiler, SRC / "equity.c", lib):
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode == 0:
+            break
+        last_err = res.stderr or res.stdout
+    else:
+        raise RuntimeError(f"Failed to build {lib.name} with {compiler}:\n{last_err}")
+    if os.name == "nt" and hasattr(os, "add_dll_directory"):
+        os.add_dll_directory(str(Path(compiler).resolve().parent))
     so = ctypes.CDLL(str(lib))
     so.eval7_batch.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.POINTER(ctypes.c_uint32)]
     so.class_equity.argtypes = [ctypes.c_int, ctypes.c_uint64, ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_int)]
@@ -57,22 +93,19 @@ def eval_batch(so, hands):
     return out
 
 
-def treys_card(c):
-    from treys import Card
-    return Card.new("23456789TJQKA"[c >> 2] + "shdc"[c & 3])
-
-
 def check_evaluator(so, rng, n=100_000):
-    from treys import Evaluator
+    from treys import Card, Evaluator
     ev = Evaluator()
+    card_table = [Card.new("23456789TJQKA"[c >> 2] + "shdc"[c & 3]) for c in range(52)]
     deals = np.array([rng.permutation(52)[:9] for _ in range(n)])
     mine1 = eval_batch(so, np.concatenate([deals[:, :2], deals[:, 4:]], axis=1)).astype(np.int64)
     mine2 = eval_batch(so, deals[:, 2:]).astype(np.int64)
     mismatches = 0
     for k in range(n):
-        board = [treys_card(c) for c in deals[k, 4:]]
-        t1 = ev.evaluate([treys_card(c) for c in deals[k, :2]], board)
-        t2 = ev.evaluate([treys_card(c) for c in deals[k, 2:4]], board)
+        d = deals[k]
+        board = [card_table[c] for c in d[4:]]
+        t1 = ev.evaluate([card_table[d[0]], card_table[d[1]]], board)
+        t2 = ev.evaluate([card_table[d[2]], card_table[d[3]]], board)
         mismatches += int(np.sign(mine1[k] - mine2[k]) != np.sign(t2 - t1))
     return mismatches
 
@@ -96,12 +129,16 @@ def main():
     report = {}
 
     t = time.time()
-    report["evaluator_mismatches_vs_treys"] = check_evaluator(so, rng)
-    print("evaluator vs treys mismatches:", report["evaluator_mismatches_vs_treys"], f"({time.time()-t:.0f}s)", flush=True)
+    mismatches = check_evaluator(so, rng)
+    report["evaluator_mismatches_vs_treys"] = mismatches
+    print("evaluator vs treys mismatches:", mismatches, f"({time.time()-t:.0f}s)", flush=True)
+    assert mismatches == 0, f"evaluator disagreed with treys on {mismatches} hands"
 
     freq, exact, z = check_categories(so, rng)
-    report["category_frequency"] = {"observed": freq.round(6).tolist(), "exact": exact.round(6).tolist(), "max_abs_z": float(np.abs(z).max())}
-    print("category max |z|:", round(float(np.abs(z).max()), 2), flush=True)
+    max_z = float(np.abs(z).max())
+    report["category_frequency"] = {"observed": freq.round(6).tolist(), "exact": exact.round(6).tolist(), "max_abs_z": max_z}
+    print("category max |z|:", round(max_z, 2), flush=True)
+    assert max_z < 4.5, f"category frequencies deviate from exact combinatorics (max |z|={max_z:.2f})"
 
     t = time.time()
     equity = np.zeros(169 * 169)
@@ -113,21 +150,21 @@ def main():
 
     names = class_names()
     idx = {n: i for i, n in enumerate(names)}
-    assert pairs.sum() == 1326 * 1225, pairs.sum()  # every ordered pair of disjoint combos
+    assert pairs.sum() == 1326 * 1225, pairs.sum()
     assert np.allclose(equity + equity.T, 1.0)
 
     checks = []
     for a, b in [("AA", "KK"), ("AKs", "QQ"), ("AKo", "22"), ("AA", "72o"), ("T9s", "AKo"), ("55", "AKs")]:
-        exact = so.class_equity_exact(idx[a], idx[b])  # every compatible combo pair, all boards
+        exact_eq = so.class_equity_exact(idx[a], idx[b])
         table = float(equity[idx[a], idx[b]])
-        se = np.sqrt(exact * (1 - exact) / SAMPLES)
-        checks.append({"hand": a, "vs": b, "table": round(table, 5), "exact": round(exact, 5), "diff_pp": round(100 * (table - exact), 3), "z": round((table - exact) / se, 2)})
+        se = np.sqrt(exact_eq * (1 - exact_eq) / SAMPLES)
+        checks.append({"hand": a, "vs": b, "table": round(table, 5), "exact": round(exact_eq, 5), "diff_pp": round(100 * (table - exact_eq), 3), "z": round((table - exact_eq) / se, 2)})
         print(checks[-1], flush=True)
     report["matchup_checks_vs_exact_enumeration"] = checks
     assert all(abs(c["z"]) < 4 for c in checks)
 
     np.savez_compressed(DATA / "equity.npz", equity=equity, pairs=pairs, names=np.array(names))
-    (DATA / "equity_validation.json").write_text(json.dumps(report, indent=1))
+    (DATA / "equity_validation.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
     print("saved data/equity.npz")
 
 
