@@ -8,7 +8,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import build_equity as be
-from game import Game, Solver, evaluate, flop_share, node_action_values, value_and_exploitability
+from game import (
+    Game,
+    Solver,
+    evaluate,
+    fill_zero_reach,
+    flop_share,
+    node_action_values,
+    one_pass_engine,
+    value_and_exploitability,
+)
 from population import NAMED_PROFILES, locks_for, strength
 
 
@@ -75,6 +84,38 @@ class TestEquityAndGame(unittest.TestCase):
         self.assertTrue(np.allclose(nav[0]["ev"][:, 0], -0.5))
         self.assertTrue(np.allclose(nav[0]["r_sb"], 1.0))
         self.assertTrue(np.allclose(nav[g.index["vs_iso"]]["r_sb"], sol[0][:, 1]))
+
+    def test_build_tree_stack_validation(self):
+        with self.assertRaises(ValueError):
+            Game(4, self.E, self.P)
+        with self.assertRaises(ValueError):
+            Game(1, self.E, self.P, push_fold=True)
+
+    def test_fill_zero_reach_and_one_pass_engine(self):
+        g = Game(10, self.E, self.P)
+        raw_gto = Solver(g).solve(500)
+        v_raw, x_raw = value_and_exploitability(g, raw_gto)
+        clean_gto = fill_zero_reach(g, raw_gto)
+        v_clean, x_clean = value_and_exploitability(g, clean_gto)
+        self.assertAlmostEqual(v_raw, v_clean, places=4)
+        self.assertLessEqual(x_clean, x_raw + 1e-5)
+
+        nav = node_action_values(g, clean_gto)
+        for name in ("vs_3bet_jam", "vs_iso", "vs_jam_after_limp"):
+            i = g.index[name]
+            r_sb = nav[i]["r_sb"]
+            ev = nav[i]["ev"]
+            zero_mask = (r_sb < 1e-4) & ~np.isnan(ev).any(axis=1)
+            self.assertTrue(zero_mask.any())
+            actual = (clean_gto[i][zero_mask] * ev[zero_mask]).sum(axis=1)
+            best = ev[zero_mask].max(axis=1)
+            self.assertLess(float((best - actual).max()), 1e-9)
+
+        locks, _ = locks_for(g, clean_gto, NAMED_PROFILES["jam_happy"], self.score)
+        eng = one_pass_engine(g, clean_gto, locks)
+        i_3b = g.index["vs_3bet_jam"]
+        ev_3b = node_action_values(g, eng)[i_3b]["ev"]
+        self.assertLess(float((ev_3b.max(axis=1) - (eng[i_3b] * ev_3b).sum(axis=1)).max()), 1e-9)
 
 
 if __name__ == "__main__":

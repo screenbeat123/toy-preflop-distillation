@@ -36,6 +36,12 @@ class Node:
 
 
 def build_tree(stack, push_fold=False):
+    S = float(stack)
+    if push_fold:
+        if S <= BB_BLIND:
+            raise ValueError(f"push/fold requires stack > {BB_BLIND}, got {stack}")
+    elif S <= ISO_TO:
+        raise ValueError(f"full tree requires stack > {ISO_TO}, got {stack}")
     nodes = []
 
     def add(node):
@@ -49,7 +55,6 @@ def build_tree(stack, push_fold=False):
     def terminal(kind, sb_in, bb_in):
         return add(Node(kind, -1, (), [], sb_in, bb_in, kind))
 
-    S = float(stack)
     root = decision("root", 0, ("fold", "jam") if push_fold else ("fold", "limp", "raise2", "jam"), SB_BLIND, BB_BLIND)
     kids = [terminal("fold_sb", SB_BLIND, BB_BLIND)]
     if not push_fold:
@@ -227,3 +232,45 @@ def node_action_values(game, strat):
     rec(0, ones, ones, 0)
     rec(0, ones, ones, 1)
     return out
+
+
+def fill_zero_reach(game, strat, locked=frozenset(), threshold=1e-4):
+    """Replace frozen CFR+ averages on unreached hands (own reach < threshold)
+    with a best response to the opponent's range at that node, bottom-up."""
+    out = {i: s.copy() for i, s in strat.items()}
+    order = []
+
+    def postorder(i):
+        n = game.nodes[i]
+        for c in n.children:
+            postorder(c)
+        if n.player >= 0:
+            order.append(i)
+
+    postorder(0)
+    for i in order:
+        if i == 0 or i in locked:
+            continue
+        nav = node_action_values(game, out)[i]
+        own = nav["r_sb"] if game.nodes[i].player == 0 else nav["r_bb"]
+        ev = nav["ev"]
+        mask = (own < threshold) & ~np.isnan(ev).any(axis=1)
+        if mask.any():
+            best = ev[mask].argmax(axis=1)
+            out[i][mask] = np.eye(ev.shape[1])[best]
+    return out
+
+
+def one_pass_engine(game, gto, locks):
+    """One-pass estimate: GTO at unlocked BB nodes, locks applied, and SB's optimal
+    response at vs_3bet_jam against the locked bb_vs_2bb jam range."""
+    eng = {i: s.copy() for i, s in gto.items()}
+    for name, s in locks.items():
+        eng[game.index[name]] = s.copy()
+    if "vs_3bet_jam" in game.index:
+        i_3b = game.index["vs_3bet_jam"]
+        ev_3b = node_action_values(game, eng)[i_3b]["ev"]
+        valid = ~np.isnan(ev_3b).any(axis=1)
+        if valid.any():
+            eng[i_3b][valid] = np.eye(ev_3b.shape[1])[ev_3b[valid].argmax(axis=1)]
+    return eng
