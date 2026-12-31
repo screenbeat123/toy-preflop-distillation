@@ -33,10 +33,7 @@ NEIGHBOR_WEIGHT = 4.0   # extra distillation weight on the stacks next to 9 bb (
 
 
 def load_net(path):
-    m = json.loads(path.read_text())
-    net = T.Net.__new__(T.Net)
-    net.W, net.b, net.v, net.skip, net.scale = (np.asarray(m[k], np.float32) for k in ("W", "bias", "v", "skip", "scale"))
-    return net
+    return T.Net.from_file(path)
 
 
 def root_freq(net, g):

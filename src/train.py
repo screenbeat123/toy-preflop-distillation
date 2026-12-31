@@ -26,12 +26,13 @@ from population import strength
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "out"
 HIDDEN = 96
+N_FEATURES = 34
+N_SKIP = 15
 CATS = ("fold", "limp", "raise2", "jam", "call")
 HOLDOUT_STACK = 9
 
 eq = np.load(ROOT / "data/equity.npz")
 E, P, NAMES = eq["equity"], eq["pairs"].astype(np.float64), list(eq["names"])
-COMBOS = P.sum(axis=1)
 STRENGTH = strength(E, P)
 RANKS = "23456789TJQKA"
 
@@ -54,7 +55,8 @@ def equity_vs(weights_bb):
 
 
 def node_features(stack, node, gto, eng, stats, call_prob_bb, jam_prob_bb):
-    """Returns X (169, 4, F), mask (169, 4)."""
+    """Returns X (169, 4, N_FEATURES), mask (169, 4).
+    Columns 0..N_SKIP-1 vary by action; columns N_SKIP..N_FEATURES-1 are state-only."""
     acts = gto[node]["actions"]
     pot = gto[node]["sb_in"] + gto[node]["bb_in"]
     spr = np.log1p(max(stack - max(gto[node]["sb_in"], gto[node]["bb_in"]), 0) / pot)
@@ -63,7 +65,7 @@ def node_features(stack, node, gto, eng, stats, call_prob_bb, jam_prob_bb):
     g_p = gto[node]["strategy"]
     eq_call = equity_vs(call_prob_bb)
     eq_jam = equity_vs(jam_prob_bb)
-    X = np.zeros((169, 4, 35), np.float32)
+    X = np.zeros((169, 4, N_FEATURES), np.float32)
     mask = np.zeros((169, 4), bool)
     node_onehot = np.eye(4)[SB_NODES.index(node)]
     for a, act in enumerate(acts):
@@ -79,15 +81,14 @@ def node_features(stack, node, gto, eng, stats, call_prob_bb, jam_prob_bb):
         ]
         X[:, a, :5] = np.stack(cols, axis=1)
         X[:, a, 5:10] = cat
-        X[:, a, 10:14] = node_onehot
-        X[:, a, 14:19] = cat * spr
+        X[:, a, 10:15] = cat * spr
+        X[:, a, 15:19] = node_onehot
         X[:, a, 19:24] = HAND
         X[:, a, 24:27] = [np.log1p(stack) / 3, np.log1p(pot) / 3, np.log1p(stack / pot) / 3]
         X[:, a, 27:31] = [stats["call_vs_jam"], stats["fold_2bb"], stats["jam_2bb"], stats["call_2bb"]]
         X[:, a, 31] = STRENGTH
         X[:, a, 32] = eq_call
         X[:, a, 33] = eq_jam
-        X[:, a, 34] = 1.0
     return X, mask
 
 
@@ -98,14 +99,14 @@ def build_groups(solves, profile_ids, stacks):
         for pid in profile_ids:
             p = s["profiles"][pid]
             sol, eng = p["solve"], p["engine"]
-            call_bb = sol["bb_vs_jam"]["strategy"][:, 1].astype(np.float64)
-            jam_bb = sol["bb_vs_2bb"]["strategy"][:, 2].astype(np.float64)
+            call_bb = eng["bb_vs_jam"]["strategy"][:, 1].astype(np.float64)
+            jam_bb = eng["bb_vs_2bb"]["strategy"][:, 2].astype(np.float64)
             for node in SB_NODES:
                 X, mask = node_features(stack, node, s["gto"], eng, p["stats"], call_bb, jam_bb)
                 r_sb = sol[node]["r_sb"].astype(np.float64)
                 r_bb = sol[node]["r_bb"].astype(np.float64)
-                q = r_sb * (P @ r_bb)                     # combo pairs reaching the node with each SB hand
-                mass = q.sum() / P.sum()                  # probability that the node is reached
+                q = r_sb * (P @ r_bb)
+                mass = q.sum() / P.sum()
                 keep = q > 1e-6 * max(q.max(), 1e-30)
                 if mass < 1e-5 or keep.sum() == 0:
                     continue
@@ -113,17 +114,31 @@ def build_groups(solves, profile_ids, stacks):
                 y[:, :len(sol[node]["actions"])] = sol[node]["strategy"]
                 groups.append({"stack": stack, "profile": pid, "node": node, "X": X[keep], "mask": mask[keep],
                                "y": y[keep], "w": (q[keep] / q[keep].sum()).astype(np.float64), "mass": mass,
-                               "hands": np.flatnonzero(keep), "actions": sol[node]["actions"]})
+                               "actions": sol[node]["actions"]})
     return groups
 
 
 class Net:
-    def __init__(self, n_in, hidden, rng):
+    def __init__(self, n_in, hidden, rng, n_skip=N_SKIP):
         self.W = (rng.standard_normal((n_in, hidden)) * (1 / np.sqrt(n_in))).astype(np.float32)
         self.b = np.zeros(hidden, np.float32)
         self.v = (rng.standard_normal(hidden) * 0.1).astype(np.float32)
-        self.skip = np.zeros(n_in, np.float32)
+        self.skip = np.zeros(n_skip, np.float32)
         self.scale = np.ones(n_in, np.float32)
+
+    @classmethod
+    def from_json(cls, data):
+        n = cls.__new__(cls)
+        n.W = np.asarray(data["W"], np.float32)
+        n.b = np.asarray(data["bias"], np.float32)
+        n.v = np.asarray(data["v"], np.float32)
+        n.skip = np.asarray(data["skip"], np.float32)
+        n.scale = np.asarray(data["scale"], np.float32)
+        return n
+
+    @classmethod
+    def from_file(cls, path):
+        return cls.from_json(json.loads(Path(path).read_text(encoding="utf-8")))
 
     def params(self):
         return [self.W, self.b, self.v, self.skip]
@@ -136,7 +151,8 @@ class Net:
     def forward(self, X, mask):
         flat = (X / self.scale).reshape(-1, X.shape[-1])
         h = np.tanh(flat @ self.W + self.b)
-        logits = (h @ self.v + flat @ self.skip).reshape(mask.shape)
+        n_skip = self.skip.shape[0]
+        logits = (h @ self.v + flat[:, :n_skip] @ self.skip).reshape(mask.shape)
         logits = np.where(mask, logits, -1e9)
         logits -= logits.max(axis=1, keepdims=True)
         p = np.exp(logits) * mask
@@ -144,8 +160,16 @@ class Net:
         return p, h, flat
 
     def to_json(self):
-        return {"hidden": HIDDEN, "features": int(self.W.shape[0]), "W": self.W.round(6).tolist(), "bias": self.b.round(6).tolist(),
-                "v": self.v.round(6).tolist(), "skip": self.skip.round(6).tolist(), "scale": self.scale.round(6).tolist()}
+        return {
+            "hidden": int(self.b.shape[0]),
+            "features": int(self.W.shape[0]),
+            "skip_features": int(self.skip.shape[0]),
+            "W": self.W.round(6).tolist(),
+            "bias": self.b.round(6).tolist(),
+            "v": self.v.round(6).tolist(),
+            "skip": self.skip.round(6).tolist(),
+            "scale": self.scale.round(6).tolist(),
+        }
 
 
 def stack_rows(groups, mass_of):
@@ -161,20 +185,23 @@ def train(net, X, M, Y, w, steps, lr, seed, baseline=None, ridge=0.0, checkpoint
     params = net.params()
     m = [np.zeros_like(p) for p in params]
     v = [np.zeros_like(p) for p in params]
+    n_skip = net.skip.shape[0]
     events = []
     for step in range(1, steps + 1):
         ix = rng.choice(len(X), size=1024, replace=True, p=w)
         p, h, flat = net.forward(X[ix], M[ix])
         dz = ((p - Y[ix]) / len(ix)).reshape(-1).astype(np.float32)
         dh = dz[:, None] * net.v[None, :] * (1 - h * h)
-        grads = [flat.T @ dh, dh.sum(axis=0), h.T @ dz, flat.T @ dz]
+        grads = [flat.T @ dh, dh.sum(axis=0), h.T @ dz, flat[:, :n_skip].T @ dz]
         rate = lr * (0.2 + 0.8 * (1 - step / steps))
         for k, (param, grad) in enumerate(zip(params, grads)):
-            if baseline is not None:
-                grad = grad + ridge * (param - baseline[k])
             m[k] = 0.9 * m[k] + 0.1 * grad
             v[k] = 0.999 * v[k] + 0.001 * grad * grad
-            param -= rate * (m[k] / (1 - 0.9 ** step)) / (np.sqrt(v[k] / (1 - 0.999 ** step)) + 1e-8)
+            update = (m[k] / (1 - 0.9 ** step)) / (np.sqrt(v[k] / (1 - 0.999 ** step)) + 1e-8)
+            if baseline is not None and ridge > 0.0:
+                param -= rate * (update + ridge * (param - baseline[k]))
+            else:
+                param -= rate * update
         if checkpoint and step % every == 0:
             events.append(checkpoint(step, net))
     return events
@@ -204,8 +231,8 @@ def ev_loss(net, solves, stack, pid, policy="net"):
             ev = np.nan_to_num(prof["engine"][node]["ev"].astype(np.float64), nan=-1e9)
             strat[i] = np.eye(ev.shape[1])[ev.argmax(axis=1)]
         else:
-            call_bb = prof["solve"]["bb_vs_jam"]["strategy"][:, 1].astype(np.float64)
-            jam_bb = prof["solve"]["bb_vs_2bb"]["strategy"][:, 2].astype(np.float64)
+            call_bb = prof["engine"]["bb_vs_jam"]["strategy"][:, 1].astype(np.float64)
+            jam_bb = prof["engine"]["bb_vs_2bb"]["strategy"][:, 2].astype(np.float64)
             X, mask = node_features(stack, node, s["gto"], prof["engine"], prof["stats"], call_bb, jam_bb)
             p, _, _ = net.forward(X, mask)
             strat[i] = p[:, :len(g.nodes[i].actions)].astype(np.float64)
@@ -257,17 +284,23 @@ def main():
 
     best = {"score": np.inf}
 
+    val_mass = sum(g["mass"] for g in val_groups)
+
     def val_check(step, n):
-        rows = [group_metrics(n, g) for g in val_groups if g["node"] == "root"]
-        score = float(np.mean([r["handTV"] for r in rows]))
+        score = float(sum(g["mass"] * group_metrics(n, g)["handTV"] for g in val_groups) / val_mass)
+        root_tv = float(np.mean([group_metrics(n, g)["handTV"] for g in val_groups if g["node"] == "root"]))
         if score < best["score"]:
             best.update(score=score, step=step, net=n.copy())
-        return {"step": step, "val_root_handTV": round(score, 4)}
+        return {"step": step, "val_handTV": round(score, 4), "val_root_handTV": round(root_tv, 4)}
 
     events = train(net, X, M, Y, w, steps=40000, lr=3e-3, seed=1, checkpoint=val_check, every=2000)
-    base = best["net"]
+    base_path = OUT / "model_base.json"
+    base_path.write_text(
+        json.dumps({**best["net"].to_json(), "selected_step": best["step"], "training_curve": events}),
+        encoding="utf-8",
+    )
+    base = Net.from_file(base_path)
     print(f"base model: best val step {best['step']} ({time.time() - t0:.0f}s)", flush=True)
-    (OUT / "model_base.json").write_text(json.dumps({**base.to_json(), "selected_step": best["step"], "training_curve": events}))
 
     results = {"splits": {"train_profiles": train_ids, "val_profiles": val_ids, "test_profiles": test_ids,
                           "base_stacks": base_stacks, "holdout_stack": HOLDOUT_STACK}}
